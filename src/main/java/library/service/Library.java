@@ -1,0 +1,69 @@
+package library.service;
+
+import java.util.List;
+
+import library.exception.DuplicateEntityException;
+import library.exception.MaterialNotFoundException;
+import library.exception.MemberNotFoundException;
+import library.model.Material;
+import library.model.Member;
+import library.repository.LoanRepository;
+import library.repository.MaterialRepository;
+import library.repository.MemberRepository;
+import library.util.Require;
+
+/**
+ * Facade kalıbı: kütüphane işlemlerinin tek giriş noktası.
+ * Bağımlılıklar (repository'ler, id üretici) constructor ile dışarıdan verilir (DIP).
+ */
+public class Library {
+
+    private final MaterialRepository materials;
+    private final MemberRepository members;
+    private final LoanRepository loans;
+    private final IdGenerator loanIdGenerator;
+
+    public Library(MaterialRepository materials, MemberRepository members,
+                   LoanRepository loans, IdGenerator loanIdGenerator) {
+        this.materials = Require.nonNull(materials, "Materyal repository");
+        this.members = Require.nonNull(members, "Üye repository");
+        this.loans = Require.nonNull(loans, "Ödünç repository");
+        this.loanIdGenerator = Require.nonNull(loanIdGenerator, "Id üretici");
+    }
+
+    // ---------- Materyal ----------
+
+    public void addMaterial(Material material) {
+        Require.nonNull(material, "Materyal");
+        if (materials.existsById(material.getId())) {
+            throw new DuplicateEntityException("Bu id ile kayıtlı bir materyal zaten var: " + material.getId());
+        }
+        materials.save(material);
+    }
+
+    public Material getMaterial(String materialId) {
+        Require.text(materialId, "Materyal id");
+        return materials.findById(materialId)
+                .orElseThrow(() -> new MaterialNotFoundException(materialId));
+    }
+
+    public List<Material> getAllMaterials() {
+        return materials.findAll();
+    }
+
+    // ---------- Üye ----------
+
+    public void registerMember(Member member) {
+        Require.nonNull(member, "Üye");
+        if (members.existsById(member.getId())) {
+            throw new DuplicateEntityException("Bu id ile kayıtlı bir üye zaten var: " + member.getId());
+        }
+        members.save(member);
+    }
+
+    public Member getMember(String memberId) {
+        Require.text(memberId, "Üye id");
+        return members.findById(memberId)
+                .orElseThrow(() -> new MemberNotFoundException(memberId));
+    }
+}
