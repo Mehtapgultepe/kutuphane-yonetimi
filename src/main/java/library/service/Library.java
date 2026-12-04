@@ -1,10 +1,15 @@
 package library.service;
 
+import java.time.LocalDate;
 import java.util.List;
 
+import library.exception.BorrowLimitExceededException;
 import library.exception.DuplicateEntityException;
+import library.exception.MaterialNotAvailableException;
 import library.exception.MaterialNotFoundException;
 import library.exception.MemberNotFoundException;
+import library.exception.UnpaidFineException;
+import library.model.Loan;
 import library.model.Material;
 import library.model.Member;
 import library.repository.LoanRepository;
@@ -51,6 +56,11 @@ public class Library {
         return materials.findAll();
     }
 
+    public boolean isAvailable(String materialId) {
+        getMaterial(materialId);
+        return loans.findActiveByMaterialId(materialId).isEmpty();
+    }
+
     // ---------- Üye ----------
 
     public void registerMember(Member member) {
@@ -65,5 +75,38 @@ public class Library {
         Require.text(memberId, "Üye id");
         return members.findById(memberId)
                 .orElseThrow(() -> new MemberNotFoundException(memberId));
+    }
+
+    public List<Loan> getActiveLoans(String memberId) {
+        getMember(memberId);
+        return loans.findActiveByMemberId(memberId);
+    }
+
+    public List<Loan> getLoanHistory(String memberId) {
+        getMember(memberId);
+        return loans.findByMemberId(memberId);
+    }
+
+    // ---------- Ödünç / iade ----------
+
+    public Loan borrow(String memberId, String materialId, LocalDate borrowDate) {
+        Require.nonNull(borrowDate, "Ödünç tarihi");
+        Member member = getMember(memberId);
+        Material material = getMaterial(materialId);
+
+        if (member.hasUnpaidFine()) {
+            throw new UnpaidFineException(memberId, member.getFineBalance());
+        }
+        int activeLoanCount = loans.findActiveByMemberId(memberId).size();
+        if (!member.canBorrowMore(activeLoanCount)) {
+            throw new BorrowLimitExceededException(memberId, member.getPolicy().getBorrowLimit());
+        }
+        if (!isAvailable(materialId)) {
+            throw new MaterialNotAvailableException(materialId);
+        }
+
+        Loan loan = new Loan(loanIdGenerator.nextId(), member, material, borrowDate);
+        loans.save(loan);
+        return loan;
     }
 }
