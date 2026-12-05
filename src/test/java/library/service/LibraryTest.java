@@ -1,8 +1,10 @@
 package library.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -10,13 +12,16 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import library.exception.BorrowLimitExceededException;
 import library.exception.DuplicateEntityException;
 import library.exception.InvalidInputException;
 import library.exception.LibraryException;
+import library.exception.MaterialNotAvailableException;
 import library.exception.MaterialNotFoundException;
 import library.exception.MemberNotFoundException;
 import library.factory.MaterialFactory;
 import library.factory.MemberFactory;
+import library.model.Loan;
 import library.model.Material;
 import library.model.MaterialType;
 import library.model.Member;
@@ -52,6 +57,12 @@ class LibraryTest {
         library.addMaterial(dvd);
         library.registerMember(student);
         library.registerMember(faculty);
+    }
+
+    private void addBooks(int count) {
+        for (int i = 1; i <= count; i++) {
+            library.addMaterial(materialFactory.create(MaterialType.BOOK, "X" + i, "Kitap " + i));
+        }
     }
 
     // ---------- constructor ----------
@@ -122,6 +133,85 @@ class LibraryTest {
     @Test
     void getMember_unknownId_throwsMemberNotFoundException() {
         assertThrows(MemberNotFoundException.class, () -> library.getMember("YOK"));
+    }
+
+    // ---------- isAvailable ----------
+
+    @Test
+    void isAvailable_notBorrowed_returnsTrue() {
+        assertTrue(library.isAvailable("B1"));
+    }
+
+    @Test
+    void isAvailable_borrowed_returnsFalse() {
+        library.borrow("U1", "B1", NOV_1);
+        assertFalse(library.isAvailable("B1"));
+    }
+
+    @Test
+    void isAvailable_unknownMaterial_throwsMaterialNotFoundException() {
+        assertThrows(MaterialNotFoundException.class, () -> library.isAvailable("YOK"));
+    }
+
+    // ---------- borrow ----------
+
+    @Test
+    void borrow_validRequest_createsActiveLoanWithDueDate() {
+        Loan loan = library.borrow("U1", "D1", NOV_1);
+        assertEquals("L1", loan.getId());
+        assertTrue(loan.isActive());
+        assertEquals(NOV_1.plusDays(7), loan.getDueDate());
+    }
+
+    @Test
+    void borrow_unknownMember_throwsMemberNotFoundException() {
+        assertThrows(MemberNotFoundException.class, () -> library.borrow("YOK", "B1", NOV_1));
+    }
+
+    @Test
+    void borrow_unknownMaterial_throwsMaterialNotFoundException() {
+        assertThrows(MaterialNotFoundException.class, () -> library.borrow("U1", "YOK", NOV_1));
+    }
+
+    @Test
+    void borrow_nullDate_throwsInvalidInputException() {
+        assertThrows(InvalidInputException.class, () -> library.borrow("U1", "B1", null));
+    }
+
+    @Test
+    void borrow_materialAlreadyBorrowed_throwsMaterialNotAvailableException() {
+        library.borrow("U1", "B1", NOV_1);
+        assertThrows(MaterialNotAvailableException.class, () -> library.borrow("U2", "B1", NOV_1));
+    }
+
+    @Test
+    void borrow_studentOverLimit_throwsBorrowLimitExceededException() {
+        addBooks(4);
+        library.borrow("U1", "X1", NOV_1);
+        library.borrow("U1", "X2", NOV_1);
+        library.borrow("U1", "X3", NOV_1);
+        assertThrows(BorrowLimitExceededException.class, () -> library.borrow("U1", "X4", NOV_1));
+    }
+
+    @Test
+    void borrow_facultyCanBorrowMoreThanStudentLimit() {
+        addBooks(4);
+        for (int i = 1; i <= 4; i++) {
+            library.borrow("U2", "X" + i, NOV_1);
+        }
+        assertEquals(4, library.getActiveLoans("U2").size());
+    }
+
+    // ---------- getActiveLoans / getLoanHistory ----------
+
+    @Test
+    void getActiveLoans_unknownMember_throwsMemberNotFoundException() {
+        assertThrows(MemberNotFoundException.class, () -> library.getActiveLoans("YOK"));
+    }
+
+    @Test
+    void getLoanHistory_unknownMember_throwsMemberNotFoundException() {
+        assertThrows(MemberNotFoundException.class, () -> library.getLoanHistory("YOK"));
     }
 
     // ---------- hiyerarşi ----------
