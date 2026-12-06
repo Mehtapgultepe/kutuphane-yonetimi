@@ -1,11 +1,13 @@
 package library.service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
 import library.exception.BorrowLimitExceededException;
 import library.exception.DuplicateEntityException;
 import library.exception.MaterialNotAvailableException;
+import library.exception.MaterialNotBorrowedException;
 import library.exception.MaterialNotFoundException;
 import library.exception.MemberNotFoundException;
 import library.exception.UnpaidFineException;
@@ -108,5 +110,23 @@ public class Library {
         Loan loan = new Loan(loanIdGenerator.nextId(), member, material, borrowDate);
         loans.save(loan);
         return loan;
+    }
+
+    /** Materyali iade eder; gecikme varsa cezayı üyenin borcuna ekler ve ceza tutarını döndürür. */
+    public BigDecimal returnMaterial(String materialId, LocalDate returnDate) {
+        getMaterial(materialId);
+        Loan loan = loans.findActiveByMaterialId(materialId)
+                .orElseThrow(() -> new MaterialNotBorrowedException("Materyal şu anda ödünçte değil: " + materialId));
+
+        loan.close(returnDate);
+        loans.save(loan);
+
+        BigDecimal fine = loan.calculateFine(returnDate);
+        if (fine.signum() > 0) {
+            Member member = loan.getMember();
+            member.addFine(fine);
+            members.save(member);
+        }
+        return fine;
     }
 }
