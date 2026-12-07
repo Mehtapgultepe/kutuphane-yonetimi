@@ -7,6 +7,8 @@ package library.exception;
  */
 public abstract class LibraryException extends RuntimeException {
 
+    private static final long serialVersionUID = 1L;
+
     protected LibraryException(String message) {
         super(message);
     }
