@@ -17,7 +17,9 @@ import library.exception.BorrowLimitExceededException;
 import library.exception.DuplicateEntityException;
 import library.exception.InvalidDateException;
 import library.exception.InvalidInputException;
+import library.exception.InvalidPaymentException;
 import library.exception.LibraryException;
+import library.exception.LoanNotFoundException;
 import library.exception.MaterialNotAvailableException;
 import library.exception.MaterialNotBorrowedException;
 import library.exception.MaterialNotFoundException;
@@ -224,6 +226,15 @@ class LibraryTest {
         assertThrows(UnpaidFineException.class, () -> library.borrow("U1", "B1", NOV_1.plusDays(10)));
     }
 
+    @Test
+    void borrow_afterPayingFine_isAllowedAgain() {
+        library.borrow("U1", "D1", NOV_1);
+        library.returnMaterial("D1", NOV_1.plusDays(10));
+        library.payFine("U1", new BigDecimal("6.00"));
+        Loan loan = library.borrow("U1", "B1", NOV_1.plusDays(10));
+        assertTrue(loan.isActive());
+    }
+
     // ---------- returnMaterial ----------
 
     @Test
@@ -292,6 +303,57 @@ class LibraryTest {
     @Test
     void getLoanHistory_unknownMember_throwsMemberNotFoundException() {
         assertThrows(MemberNotFoundException.class, () -> library.getLoanHistory("YOK"));
+    }
+
+    // ---------- getLoan / calculateFine ----------
+
+    @Test
+    void getLoan_existingId_returnsLoan() {
+        Loan loan = library.borrow("U1", "B1", NOV_1);
+        assertSame(loan, library.getLoan(loan.getId()));
+    }
+
+    @Test
+    void getLoan_unknownId_throwsLoanNotFoundException() {
+        assertThrows(LoanNotFoundException.class, () -> library.getLoan("L999"));
+    }
+
+    @Test
+    void calculateFine_activeOverdueLoan_returnsFineWithoutChargingMember() {
+        Loan loan = library.borrow("U1", "D1", NOV_1);
+        assertEquals(new BigDecimal("10.00"), library.calculateFine(loan.getId(), NOV_1.plusDays(12)));
+        assertFalse(student.hasUnpaidFine());
+    }
+
+    @Test
+    void calculateFine_unknownLoan_throwsLoanNotFoundException() {
+        assertThrows(LoanNotFoundException.class, () -> library.calculateFine("L999", NOV_1));
+    }
+
+    @Test
+    void calculateFine_dateBeforeBorrowDate_throwsInvalidDateException() {
+        Loan loan = library.borrow("U1", "D1", NOV_1);
+        assertThrows(InvalidDateException.class, () -> library.calculateFine(loan.getId(), NOV_1.minusDays(1)));
+    }
+
+    // ---------- payFine ----------
+
+    @Test
+    void payFine_validAmount_reducesBalance() {
+        library.borrow("U1", "D1", NOV_1);
+        library.returnMaterial("D1", NOV_1.plusDays(10)); // 6 TL
+        library.payFine("U1", new BigDecimal("2.00"));
+        assertEquals(new BigDecimal("4.00"), library.getMember("U1").getFineBalance());
+    }
+
+    @Test
+    void payFine_memberWithoutDebt_throwsInvalidPaymentException() {
+        assertThrows(InvalidPaymentException.class, () -> library.payFine("U1", new BigDecimal("1.00")));
+    }
+
+    @Test
+    void payFine_unknownMember_throwsMemberNotFoundException() {
+        assertThrows(MemberNotFoundException.class, () -> library.payFine("YOK", BigDecimal.ONE));
     }
 
     // ---------- hiyerarşi ----------

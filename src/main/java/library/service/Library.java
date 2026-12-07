@@ -6,6 +6,7 @@ import java.util.List;
 
 import library.exception.BorrowLimitExceededException;
 import library.exception.DuplicateEntityException;
+import library.exception.LoanNotFoundException;
 import library.exception.MaterialNotAvailableException;
 import library.exception.MaterialNotBorrowedException;
 import library.exception.MaterialNotFoundException;
@@ -128,5 +129,24 @@ public class Library {
             members.save(member);
         }
         return fine;
+    }
+
+    // ---------- Ceza ----------
+
+    public Loan getLoan(String loanId) {
+        Require.text(loanId, "Ödünç id");
+        return loans.findById(loanId)
+                .orElseThrow(() -> new LoanNotFoundException(loanId));
+    }
+
+    /** Bir ödünç kaydının verilen tarihteki gecikme cezasını hesaplar (borca eklemez). */
+    public BigDecimal calculateFine(String loanId, LocalDate asOf) {
+        return getLoan(loanId).calculateFine(asOf);
+    }
+
+    public void payFine(String memberId, BigDecimal amount) {
+        Member member = getMember(memberId);
+        member.payFine(amount);
+        members.save(member);
     }
 }
