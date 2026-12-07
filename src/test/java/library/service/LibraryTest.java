@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -14,11 +15,14 @@ import org.junit.jupiter.api.Test;
 
 import library.exception.BorrowLimitExceededException;
 import library.exception.DuplicateEntityException;
+import library.exception.InvalidDateException;
 import library.exception.InvalidInputException;
 import library.exception.LibraryException;
 import library.exception.MaterialNotAvailableException;
+import library.exception.MaterialNotBorrowedException;
 import library.exception.MaterialNotFoundException;
 import library.exception.MemberNotFoundException;
+import library.exception.UnpaidFineException;
 import library.factory.MaterialFactory;
 import library.factory.MemberFactory;
 import library.model.Loan;
@@ -202,11 +206,87 @@ class LibraryTest {
         assertEquals(4, library.getActiveLoans("U2").size());
     }
 
+    @Test
+    void borrow_afterReturning_limitSlotIsFreed() {
+        addBooks(4);
+        library.borrow("U1", "X1", NOV_1);
+        library.borrow("U1", "X2", NOV_1);
+        library.borrow("U1", "X3", NOV_1);
+        library.returnMaterial("X1", NOV_1.plusDays(2));
+        Loan loan = library.borrow("U1", "X4", NOV_1.plusDays(2));
+        assertTrue(loan.isActive());
+    }
+
+    @Test
+    void borrow_memberWithUnpaidFine_throwsUnpaidFineException() {
+        library.borrow("U1", "D1", NOV_1);
+        library.returnMaterial("D1", NOV_1.plusDays(10)); // 3 gün gecikme -> 6 TL
+        assertThrows(UnpaidFineException.class, () -> library.borrow("U1", "B1", NOV_1.plusDays(10)));
+    }
+
+    // ---------- returnMaterial ----------
+
+    @Test
+    void returnMaterial_onTime_returnsZeroFineAndMakesMaterialAvailable() {
+        library.borrow("U1", "D1", NOV_1);
+        BigDecimal fine = library.returnMaterial("D1", NOV_1.plusDays(7));
+        assertEquals(new BigDecimal("0.00"), fine);
+        assertTrue(library.isAvailable("D1"));
+        assertFalse(student.hasUnpaidFine());
+    }
+
+    @Test
+    void returnMaterial_late_addsFineToMemberBalance() {
+        library.borrow("U1", "D1", NOV_1);
+        BigDecimal fine = library.returnMaterial("D1", NOV_1.plusDays(10));
+        assertEquals(new BigDecimal("6.00"), fine);
+        assertEquals(new BigDecimal("6.00"), library.getMember("U1").getFineBalance());
+    }
+
+    @Test
+    void returnMaterial_lateFaculty_usesFacultyDailyFine() {
+        library.borrow("U2", "D1", NOV_1);
+        assertEquals(new BigDecimal("3.00"), library.returnMaterial("D1", NOV_1.plusDays(10)));
+    }
+
+    @Test
+    void returnMaterial_notBorrowed_throwsMaterialNotBorrowedException() {
+        assertThrows(MaterialNotBorrowedException.class, () -> library.returnMaterial("B1", NOV_1));
+    }
+
+    @Test
+    void returnMaterial_unknownMaterial_throwsMaterialNotFoundException() {
+        assertThrows(MaterialNotFoundException.class, () -> library.returnMaterial("YOK", NOV_1));
+    }
+
+    @Test
+    void returnMaterial_dateBeforeBorrowDate_throwsInvalidDateException() {
+        library.borrow("U1", "B1", NOV_1);
+        assertThrows(InvalidDateException.class, () -> library.returnMaterial("B1", NOV_1.minusDays(1)));
+        assertFalse(library.isAvailable("B1"));
+    }
+
     // ---------- getActiveLoans / getLoanHistory ----------
+
+    @Test
+    void getActiveLoans_returnsOnlyNotReturnedLoans() {
+        Loan bookLoan = library.borrow("U1", "B1", NOV_1);
+        library.borrow("U1", "D1", NOV_1);
+        library.returnMaterial("D1", NOV_1.plusDays(1));
+        assertEquals(List.of(bookLoan), library.getActiveLoans("U1"));
+    }
 
     @Test
     void getActiveLoans_unknownMember_throwsMemberNotFoundException() {
         assertThrows(MemberNotFoundException.class, () -> library.getActiveLoans("YOK"));
+    }
+
+    @Test
+    void getLoanHistory_includesReturnedLoans() {
+        library.borrow("U1", "B1", NOV_1);
+        library.borrow("U1", "D1", NOV_1);
+        library.returnMaterial("D1", NOV_1.plusDays(1));
+        assertEquals(2, library.getLoanHistory("U1").size());
     }
 
     @Test
